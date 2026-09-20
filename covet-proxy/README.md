@@ -1,6 +1,6 @@
 # covet-proxy
 
-`covet-proxy` 是 `covetrol` 中的最小 Service / 转发组件。当前版本支持通过 selector 选择 Running Pod，并在宿主机本地监听一个端口，将流量 round-robin 转发到后端 Pod。
+`covet-proxy` 是 `covetrol` 中的最小 Service / 转发组件。当前版本支持通过 selector 选择 Running Pod，并在宿主机本地监听一个端口，将流量 round-robin 转发到后端 Pod。代理会按连接重新发现 endpoint；滚动更新导致单个 endpoint 失效时会尝试同一 Service 的其他 ready endpoint。
 
 当前命令：
 

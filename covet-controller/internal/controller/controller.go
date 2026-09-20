@@ -1,11 +1,14 @@
 package controller
 
 import (
-	"maps"
+	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"covetrol/covet-controller/internal/agent"
 	"covetrol/covet-controller/internal/store"
@@ -17,8 +20,47 @@ type Controller struct {
 	agent agent.NodeAgent
 }
 
+const defaultReconcileInterval = 2 * time.Second
+
 func New(agent agent.NodeAgent) *Controller {
 	return &Controller{agent: agent}
+}
+
+// ReconcileAll reloads every persisted ReplicaSet and isolates failures so a
+// broken workload does not prevent healthy workloads from converging.
+func (c *Controller) ReconcileAll() error {
+	names, err := store.ListReplicaSets()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, name := range names {
+		if _, err := c.Reconcile(name); err != nil {
+			errs = append(errs, fmt.Errorf("reconcile replica set %q: %w", name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Run starts a recoverable control loop. The first pass happens synchronously;
+// transient agent errors are retried on later ticks until ctx is canceled.
+func (c *Controller) Run(ctx context.Context, interval time.Duration) error {
+	if interval <= 0 {
+		interval = defaultReconcileInterval
+	}
+	_ = c.ReconcileAll()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			// Keep the loop alive when one workload is temporarily unhealthy;
+			// the next tick gets another chance to converge it.
+			_ = c.ReconcileAll()
+		}
+	}
 }
 
 // 检验参数并保存 spec.json，然后马上触发一次 reconcile

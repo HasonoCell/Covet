@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
+	"time"
 
 	"covetrol/covet-controller/internal/agent"
 	"covetrol/covet-controller/internal/controller"
@@ -35,6 +39,8 @@ func Run(args []string) error {
 		return get(ctrl, args[1:])
 	case "reconcile":
 		return reconcile(ctrl, args[1:])
+	case "run":
+		return run(ctrl, args[1:])
 	case "delete":
 		return deleteReplicaSet(ctrl, args[1:])
 	case "help", "-h", "--help":
@@ -42,6 +48,21 @@ func Run(args []string) error {
 	default:
 		return usageError(fmt.Sprintf("unknown command %q", args[0]))
 	}
+}
+
+func run(ctrl *controller.Controller, args []string) error {
+	flagset := flag.NewFlagSet("run", flag.ContinueOnError)
+	flagset.SetOutput(os.Stderr)
+	interval := flagset.Duration("interval", 2*time.Second, "reconcile interval")
+	if err := flagset.Parse(args); err != nil {
+		return fmt.Errorf("parse run flags: %w", err)
+	}
+	if flagset.NArg() != 0 {
+		return fmt.Errorf("usage: covet-controller run [-interval 2s]")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return ctrl.Run(ctx, *interval)
 }
 
 func apply(ctrl *controller.Controller, args []string) error {
@@ -117,7 +138,7 @@ func printJSON(value any) error {
 }
 
 func usageError(prefix string) error {
-	usage := "usage:\n  covet-controller apply -f <replicaset.yaml>\n  covet-controller get rs <name>\n  covet-controller reconcile <name>\n  covet-controller delete rs <name>"
+	usage := "usage:\n  covet-controller apply -f <replicaset.yaml>\n  covet-controller get rs <name>\n  covet-controller reconcile <name>\n  covet-controller run [-interval 2s]\n  covet-controller delete rs <name>"
 	if prefix == "" {
 		return errors.New(usage)
 	}

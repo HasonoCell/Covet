@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	appsv1 "covetrol/pkg/apis/apps/v1"
 )
@@ -59,6 +60,35 @@ func LoadStatus(name string) (appsv1.ReplicaSetStatus, error) {
 		return appsv1.ReplicaSetStatus{}, fmt.Errorf("unmarshal replica set status: %w", err)
 	}
 	return status, nil
+}
+
+// ListReplicaSets returns the names persisted by the controller. A missing
+// controller directory is treated as an empty cluster, which lets a fresh
+// controller start before the first apply command.
+func ListReplicaSets() ([]string, error) {
+	entries, err := os.ReadDir(baseDir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read replica set directory: %w", err)
+	}
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(baseDir, entry.Name(), "spec.json")); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, fmt.Errorf("inspect replica set %q: %w", entry.Name(), err)
+		}
+		names = append(names, entry.Name())
+	}
+	sort.Strings(names)
+	return names, nil
 }
 
 func RemoveReplicaSet(name string) error {
